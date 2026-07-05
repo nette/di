@@ -121,6 +121,12 @@ final class Reference extends Expression
 			default => $generator->formatPhp('$this->getService(?)', [$this->value]),
 		};
 	}
+
+
+	public function transformValues(\Closure $cb): static
+	{
+		return $this;
+	}
 }
 
 
