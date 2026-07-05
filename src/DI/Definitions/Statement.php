@@ -294,6 +294,12 @@ final class Statement extends Expression
 	}
 
 
+	public function transformValues(\Closure $cb): self
+	{
+		return new self($cb($this->entity), $cb($this->arguments));
+	}
+
+
 	/**
 	 * Formats PHP code for class instantiating, function calling or property setting.
 	 */
