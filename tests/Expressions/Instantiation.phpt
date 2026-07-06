@@ -6,7 +6,7 @@
 
 use Nette\DI;
 use Nette\DI\Definitions\Statement;
-use Nette\DI\Expressions\{Instantiation, Reference};
+use Nette\DI\Expressions\{ArgumentPlaceholder, Instantiation, Reference};
 use Tester\Assert;
 
 require __DIR__ . '/../bootstrap.php';
@@ -108,6 +108,12 @@ testException('complete(): error in arguments is annotated with the constructor'
 	[$resolver] = harness();
 	(new Instantiation(InstSvc::class, ['@missing']))->complete($resolver);
 }, DI\ServiceCreationException::class, "Reference to missing service 'missing'. (used in InstSvc::__construct())");
+
+
+testException('complete(): argument placeholder outside a partial function application', function () {
+	[$resolver] = harness();
+	(new Instantiation(InstSvc::class, [ArgumentPlaceholder::Single, 'x']))->complete($resolver);
+}, DI\ServiceCreationException::class, 'Argument placeholder can be used only in a partial function application. (used in InstSvc::__construct())');
 
 
 test('transformValues() maps class and arguments, original untouched', function () {
