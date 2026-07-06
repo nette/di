@@ -7,7 +7,7 @@
 
 use Nette\DI\Config\Adapters\NeonAdapter;
 use Nette\DI\Definitions\{ServiceDefinition, Statement};
-use Nette\DI\Expressions\{PartialCall, Reference};
+use Nette\DI\Expressions\{ArgumentPlaceholder, PartialCall, Reference};
 use Tester\Assert;
 
 require __DIR__ . '/../bootstrap.php';
@@ -84,5 +84,10 @@ test('dump round-trips expression nodes', function () {
 		fn() => $adapter->dump(['x' => new Statement([new ServiceDefinition, 'm'])]),
 		Nette\InvalidStateException::class,
 		'A statement calling a method of an unnamed definition cannot be dumped.',
+	);
+	Assert::exception(
+		fn() => $adapter->dump(['x' => new PartialCall(null, 'str_pad', [ArgumentPlaceholder::Single, 8])]),
+		Nette\InvalidStateException::class,
+		'A partial function application with arguments other than ... cannot be dumped.',
 	);
 });

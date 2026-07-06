@@ -164,6 +164,9 @@ class Resolver
 				}
 
 				$val = (new Reference($val->getName()))->complete($this);
+
+			} elseif ($val instanceof Expressions\ArgumentPlaceholder) {
+				throw new ServiceCreationException('Argument placeholder can be used only in a partial function application.');
 			}
 		});
 		return $arguments;
@@ -465,18 +468,6 @@ class Resolver
 			&& (class_exists($itemType) || interface_exists($itemType))
 			? $itemType
 			: null;
-	}
-
-
-	/**
-	 * Returns the sentinel value used to mark first-class callable syntax (...).
-	 * @return list<mixed>
-	 * @internal
-	 */
-	public static function getFirstClassCallable(): array
-	{
-		static $x = [new Nette\PhpGenerator\Literal('...')];
-		return $x;
 	}
 
 
