@@ -5,8 +5,9 @@
  * Copyright (c) 2004 David Grudl (https://davidgrudl.com)
  */
 
-namespace Nette\DI\Definitions;
+namespace Nette\DI\Expressions;
 
+use Nette\DI;
 use Nette\DI\Expression;
 
 
@@ -65,3 +66,6 @@ final class Reference extends Expression
 		return $this->value === self::Self;
 	}
 }
+
+
+class_exists(DI\Definitions\Reference::class);
