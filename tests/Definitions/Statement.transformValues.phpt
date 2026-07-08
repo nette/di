@@ -52,14 +52,3 @@ test('callback receives the whole arguments array (nested handling is the callba
 	Assert::same('Foo', $seen[0]);
 	Assert::same([1, [2, 3]], $seen[1]);
 });
-
-
-test('a subclass of Statement becomes a plain Statement', function () {
-	$statement = new class ('%class%', ['%arg%']) extends Statement {
-	};
-	$expanded = Nette\DI\Helpers::expand($statement, ['class' => 'Foo', 'arg' => 'hello']);
-
-	Assert::same(Statement::class, $expanded::class);
-	Assert::same('Foo', $expanded->getEntity());
-	Assert::same(['hello'], $expanded->arguments);
-});

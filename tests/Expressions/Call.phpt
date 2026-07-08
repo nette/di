@@ -169,7 +169,8 @@ test('a plain reference creator completes to a call of the factory method of the
 		Assert::same(InvSvc::class, $statement->resolveType($resolver));
 		$completed = $statement->complete($resolver);
 		Assert::type(Call::class, $completed);
-		Assert::equal([new Reference(DI\ContainerBuilder::ThisContainer), 'createServiceSvc'], $completed->getEntity());
+		Assert::equal(new Reference(DI\ContainerBuilder::ThisContainer), $completed->target);
+		Assert::same('createServiceSvc', $completed->name);
 		Assert::same('$this->createServiceSvc()', $completed->generateCode($generator));
 	}
 });

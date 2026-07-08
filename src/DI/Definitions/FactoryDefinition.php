@@ -169,12 +169,10 @@ final class FactoryDefinition extends Definition
 		if ($resultDef instanceof ServiceDefinition) {
 			$this->completeParameters($resolver);
 			$creator = $resultDef->getCreator();
-			if ($creator instanceof Statement) {
-				$this->convertArguments($creator->arguments);
-			}
-
-			foreach ($resultDef->getSetup() as $setup) {
-				$this->convertArguments($setup->arguments);
+			foreach ([$creator, ...$resultDef->getSetup()] as $statement) {
+				if ($statement instanceof Statement) {
+					$this->convertArguments($statement->arguments);
+				}
 			}
 
 			if ($resultDef->getEntity() instanceof Reference) { // render as $container->createMethod(), not as an alias
