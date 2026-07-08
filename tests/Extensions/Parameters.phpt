@@ -63,6 +63,49 @@ test('Statement within string expansion', function () {
 });
 
 
+test('First-class callable as parameter', function () {
+	$compiler = new DI\Compiler;
+	$container = createContainer($compiler, '
+	parameters:
+		callback: ::trim(...)
+		list: [%callback%]
+
+	services:
+		one: Service(%callback%)
+	');
+
+	Assert::same([], $container->getParameters());
+	Assert::same('a', $container->getParameter('callback')(' a '));
+	Assert::same('a', $container->getParameter('list')[0](' a '));
+	Assert::same('a', ($container->getService('one')->arg)(' a '));
+});
+
+
+testException('First-class callable within string expansion', function () {
+	createContainer(new DI\Compiler, '
+	parameters:
+		callback: ::trim(...)
+		expand: hello%callback%
+	');
+}, Nette\InvalidArgumentException::class, "Unable to concatenate non-scalar parameter 'callback' into 'hello%callback%'.");
+
+
+test('Expression accessed by key', function () {
+	$compiler = new DI\Compiler;
+	$compiler->addConfig(['parameters' => ['services' => new DI\Expressions\ServiceCollection([Service::class])]]);
+	$container = createContainer($compiler, '
+	parameters:
+		first: %services.0%
+
+	services:
+		two: Service(two)
+	');
+
+	Assert::same([], $container->getParameters());
+	Assert::same($container->getService('two'), $container->getParameter('first'));
+});
+
+
 test('Statement with datetime', function () {
 	$compiler = new DI\Compiler;
 	$container = createContainer($compiler, '
