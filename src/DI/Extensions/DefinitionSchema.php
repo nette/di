@@ -207,7 +207,7 @@ class DefinitionSchema implements Schema
 	{
 		return Expect::structure([
 			'type' => Expect::string(),
-			'create' => Expect::type('callable|Nette\DI\Definitions\Statement'),
+			'create' => Expect::type('callable|Nette\DI\Expression'),
 			'implement' => Expect::string(),
 			'arguments' => Expect::array(),
 			'setup' => Expect::listOf('callable|Nette\DI\Definitions\Statement|array:1'),
