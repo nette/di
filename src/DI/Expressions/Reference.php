@@ -17,6 +17,8 @@ use function sprintf;
  */
 final class Reference extends Expression
 {
+	use Chaining;
+
 	public const Self = 'self';
 
 	/** @deprecated use Reference::Self */
