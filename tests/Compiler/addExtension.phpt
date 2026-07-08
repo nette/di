@@ -5,6 +5,7 @@
  */
 
 use Nette\DI;
+use Tester\Assert;
 
 require __DIR__ . '/../bootstrap.php';
 
@@ -23,6 +24,55 @@ testException('adding extension during loadConfiguration triggers deprecation', 
 	$compiler->addExtension('foo', new FooExtension);
 	$container = createContainer($compiler);
 }, Nette\DeprecatedException::class, "Extensions 'bar' were added while container was being compiled.");
+
+
+class CustomExtensionsExtension extends DI\Extensions\ExtensionsExtension
+{
+	public function loadConfiguration(): void
+	{
+		$this->compiler->addExtension('custom', new BarExtension);
+	}
+}
+
+class BarExtension extends DI\CompilerExtension
+{
+	public static int $loaded = 0;
+
+
+	public function loadConfiguration()
+	{
+		self::$loaded++;
+	}
+}
+
+
+test('overridden ExtensionsExtension::loadConfiguration() replaces the registration and runs once', function () {
+	$compiler = new DI\Compiler;
+	$compiler->addExtension('extensions', new CustomExtensionsExtension);
+	createContainer($compiler, '
+	extensions:
+		ignored: BarExtension
+	');
+
+	Assert::same(['services', 'parameters', 'extensions', 'custom'], array_keys($compiler->getExtensions()));
+	Assert::same(1, BarExtension::$loaded);
+});
+
+
+test('section extensions: of an extension registered by section extensions:', function () {
+	BarExtension::$loaded = 0;
+	$compiler = new DI\Compiler;
+	$compiler->addExtension('extensions', new DI\Extensions\ExtensionsExtension);
+	createContainer($compiler, '
+	extensions:
+		nested: Nette\DI\Extensions\ExtensionsExtension
+
+	nested:
+		bar: BarExtension
+	');
+
+	Assert::same(1, BarExtension::$loaded);
+});
 
 
 testException('duplicate extension name throws error', function () {

@@ -157,6 +157,98 @@ abstract class CompilerExtension
 
 
 	/**
+	 * Registers phase handlers. Called by Compiler before running phases.
+	 * Override to conditionally register handlers or use manual hook() calls.
+	 */
+	public function registerHooks(): void
+	{
+		$this->registerAttributeHandlers();
+		$this->registerLegacyHandlers();
+	}
+
+
+	/**
+	 * Registers a phase handler. Use in registerHooks() as an alternative to the #[Hook] attribute,
+	 * e.g. for conditional registration. The handler is owned by this extension, so before/after
+	 * constraints of other extensions target it.
+	 * @param  string|string[]|null  $before  extension(s) before which the handler should run
+	 * @param  string|string[]|null  $after   extension(s) after which the handler should run
+	 */
+	protected function hook(
+		Phase $phase,
+		\Closure $callback,
+		string|array|null $before = null,
+		string|array|null $after = null,
+	): void
+	{
+		$this->compiler->addHook($phase, $callback, $this, $before, $after);
+	}
+
+
+	/**
+	 * Registers handlers marked with #[Hook] attribute.
+	 */
+	protected function registerAttributeHandlers(): void
+	{
+		foreach (Helpers::getHooks($this) as [$method, $hook]) {
+			$this->checkHandlerSignature($method, $hook->phase);
+			$this->hook($hook->phase, $method->getClosure($this), $hook->before, $hook->after);
+		}
+	}
+
+
+	/**
+	 * The handler parameter type must accept what the phase passes: the generated class
+	 * for Compile, the container builder for the other phases.
+	 */
+	private function checkHandlerSignature(\ReflectionMethod $method, Phase $phase): void
+	{
+		$type = ($method->getParameters()[0] ?? null)?->getType();
+		if (!$type instanceof \ReflectionNamedType || $type->isBuiltin()) {
+			return;
+		}
+
+		$passed = $phase === Phase::Compile
+			? Nette\PhpGenerator\ClassType::class
+			: Nette\DI\ContainerBuilder::class;
+		if (!is_a($passed, $type->getName(), allow_string: true)) {
+			throw new Nette\InvalidStateException(sprintf(
+				'%s::%s() is a %s phase handler, so its parameter must accept %s, but %s is declared.',
+				static::class,
+				$method->getName(),
+				$phase->name,
+				$passed,
+				$type->getName(),
+			));
+		}
+	}
+
+
+	/**
+	 * Registers legacy handlers for backward compatibility.
+	 */
+	protected function registerLegacyHandlers(): void
+	{
+		$rc = new \ReflectionClass($this);
+		$loadedByCompiler = $this instanceof Extensions\ParametersExtension
+			|| $this instanceof Extensions\ExtensionsExtension
+			|| $this instanceof Extensions\ServicesExtension;
+
+		if (!$loadedByCompiler && $rc->getMethod('loadConfiguration')->getDeclaringClass()->name !== self::class) {
+			$this->hook(Phase::Register, $this->loadConfiguration(...));
+		}
+
+		if ($rc->getMethod('beforeCompile')->getDeclaringClass()->name !== self::class) {
+			$this->hook(Phase::Modify, $this->beforeCompile(...));
+		}
+
+		if ($rc->getMethod('afterCompile')->getDeclaringClass()->name !== self::class) {
+			$this->hook(Phase::Compile, $this->afterCompile(...));
+		}
+	}
+
+
+	/**
 	 * Processes extension configuration and registers services. Override in subclasses.
 	 * @return void
 	 */
