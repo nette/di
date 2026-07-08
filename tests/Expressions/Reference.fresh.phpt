@@ -47,7 +47,7 @@ Assert::notSame($container->getService('freshByName')->foo, $container->getServi
 
 
 test('resolveType() of a fresh instance is the type of the service', function () use ($compiler) {
-	$resolver = new DI\Resolver($compiler->getContainerBuilder());
+	$resolver = new DI\Compiler\Resolver($compiler->getContainerBuilder());
 	Assert::same(Foo::class, new DI\Definitions\Statement('@foo')->resolveType($resolver));
 	Assert::same(Foo::class, new DI\Definitions\Statement('@\Foo')->resolveType($resolver));
 });
