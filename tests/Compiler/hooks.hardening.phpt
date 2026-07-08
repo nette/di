@@ -204,6 +204,22 @@ Assert::exception(
 );
 
 
+// handler typed against the Definitions interface (implemented by the builder) is fine
+class DefinitionsSignature extends DI\CompilerExtension
+{
+	#[Hook(Phase::Modify)]
+	public function doModify(Nette\DI\Definitions $di): void
+	{
+	}
+}
+
+Assert::noError(function () {
+	$compiler = new DI\Compiler;
+	$compiler->addExtension('x', new DefinitionsSignature);
+	$compiler->compile();
+});
+
+
 class WrongSetupSignature extends DI\CompilerExtension
 {
 	#[Hook(Phase::Setup)]
