@@ -112,7 +112,7 @@ testException('complete(): error in arguments is annotated with the constructor'
 
 testException('complete(): argument placeholder outside a partial function application', function () {
 	[$resolver] = harness();
-	new Instantiation(InstSvc::class, [ArgumentPlaceholder::Single, 'x'])->complete($resolver);
+	new Instantiation(InstSvc::class, [ArgumentPlaceholder::Variadic])->complete($resolver);
 }, DI\ServiceCreationException::class, 'Argument placeholder can be used only in a partial function application. (used in InstSvc::__construct())');
 
 
