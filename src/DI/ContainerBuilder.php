@@ -303,10 +303,11 @@ class ContainerBuilder
 
 	/**
 	 * Resolves service types and rebuilds the autowiring class list.
+	 * A no-op unless a resolution-relevant mutation happened since the last resolve.
 	 */
 	public function resolve(): void
 	{
-		if ($this->resolving) {
+		if ($this->resolving || !$this->needsResolve) {
 			return;
 		}
 
@@ -338,6 +339,7 @@ class ContainerBuilder
 	 */
 	public function complete(): void
 	{
+		$this->needsResolve = true; // a definition nested in a factory has no notifier
 		$this->resolve();
 		foreach ($this->definitions as $def) {
 			$def->setNotifier(null);

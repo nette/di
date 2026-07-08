@@ -72,6 +72,7 @@ final class ServiceDefinition extends Definition
 		$this->creator = $creator instanceof Statement
 			? $creator
 			: new Statement($creator, $args);
+		$this->notify();
 		return $this;
 	}
 

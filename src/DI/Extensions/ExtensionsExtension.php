@@ -8,6 +8,7 @@
 namespace Nette\DI\Extensions;
 
 use Nette;
+use Nette\DI\Definitions\Statement;
 use function is_int, is_string, sprintf;
 
 
@@ -16,6 +17,10 @@ use function is_int, is_string, sprintf;
  */
 class ExtensionsExtension extends Nette\DI\CompilerExtension
 {
+	/** @var array<int|string, string|Statement> */
+	protected $config = [];
+
+
 	public function getConfigSchema(): Nette\Schema\Schema
 	{
 		return Nette\Schema\Expect::arrayOf('string|Nette\DI\Definitions\Statement');
@@ -24,7 +29,7 @@ class ExtensionsExtension extends Nette\DI\CompilerExtension
 
 	public function loadConfiguration(): void
 	{
-		foreach ((array) $this->getConfig() as $name => $class) {
+		foreach ($this->config as $name => $class) {
 			if (is_int($name)) {
 				$name = null;
 			}

@@ -55,8 +55,8 @@ abstract class Definition
 	/** @param  class-string|null  $type */
 	protected function setType(?string $type): static
 	{
-		if ($this->autowired && $this->notifier && $this->type !== $type) {
-			($this->notifier)();
+		if ($this->type !== $type) {
+			$this->notify();
 		}
 
 		if ($type === null) {
@@ -116,8 +116,8 @@ abstract class Definition
 	 */
 	final public function setAutowired(bool|string|array $state = true): static
 	{
-		if ($this->notifier && $this->autowired !== $state) {
-			($this->notifier)();
+		if ($this->autowired !== $state) {
+			$this->notify();
 		}
 
 		$this->autowired = is_string($state) || is_array($state)
@@ -168,6 +168,18 @@ abstract class Definition
 	final public function setNotifier(?\Closure $notifier): void
 	{
 		$this->notifier = $notifier;
+	}
+
+
+	/**
+	 * Tells the builder that a change may affect resolved types or autowiring.
+	 * @internal
+	 */
+	protected function notify(): void
+	{
+		if ($this->notifier) {
+			($this->notifier)();
+		}
 	}
 
 

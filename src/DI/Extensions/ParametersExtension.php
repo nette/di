@@ -17,7 +17,7 @@ use Nette\DI\Helpers;
  */
 final class ParametersExtension extends Nette\DI\CompilerExtension
 {
-	/** @var string[] */
+	/** @var string[] names of dynamic parameters set by Compiler */
 	public array $dynamicParams = [];
 
 	/** @var list<array{DynamicParameter, string, list<int|string>}> */
