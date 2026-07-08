@@ -120,17 +120,16 @@ final class FactoryDefinition extends Definition
 		if ($resultDef instanceof ServiceDefinition) {
 			$this->completeParameters($resolver);
 			$creator = $resultDef->getCreator();
-			assert($creator instanceof Statement);
-			$this->convertArguments($creator->arguments);
+			if ($creator instanceof Statement) {
+				$this->convertArguments($creator->arguments);
+			}
+
 			foreach ($resultDef->getSetup() as $setup) {
 				$this->convertArguments($setup->arguments);
 			}
 
-			if ($resultDef->getEntity() instanceof Reference && !$creator->arguments) {
-				$resultDef->setCreator([ // render as $container->createMethod()
-					new Reference(Nette\DI\ContainerBuilder::ThisContainer),
-					Nette\DI\Container::getMethodName($resultDef->getEntity()->getValue()),
-				]);
+			if ($resultDef->getEntity() instanceof Reference) { // render as $container->createMethod(), not as an alias
+				$resultDef->setCreator($creator->complete($resolver));
 			}
 		}
 
