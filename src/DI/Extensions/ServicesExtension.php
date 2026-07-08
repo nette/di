@@ -151,9 +151,8 @@ final class ServicesExtension extends Nette\DI\CompilerExtension
 
 		if ($config->arguments) {
 			$arguments = Helpers::filterArguments($config->arguments);
-			if (empty($config->reset['arguments']) && !Nette\Utils\Arrays::isList($arguments)) {
-				$creator = $resultDef->getCreator();
-				assert($creator instanceof Statement);
+			$creator = $resultDef->getCreator();
+			if (empty($config->reset['arguments']) && !Nette\Utils\Arrays::isList($arguments) && $creator instanceof Statement) {
 				$arguments = array_replace($creator->arguments, $arguments);
 			}
 
