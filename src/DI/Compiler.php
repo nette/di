@@ -18,6 +18,9 @@ use function array_key_exists, count, in_array, is_array, sprintf;
  */
 class Compiler
 {
+	/** internal config section holding PHP config-file closures operating on Definitions */
+	public const Closures = '@closures';
+
 	private const
 		Services = 'services',
 		Parameters = 'parameters',
@@ -245,6 +248,7 @@ class Compiler
 	public function compile(): string
 	{
 		$this->schedule->clear();
+		$this->runConfigClosures();
 		$this->processExtensions();
 
 		foreach ([Phase::Discover, Phase::Modify] as $phase) {
@@ -299,12 +303,27 @@ class Compiler
 			$this->dependencies->add(array_filter([new \ReflectionClass($extension)->getFileName()]));
 		}
 
-		if ($extra = key(array_diff_key($this->configs, $this->extensions))) {
+		if ($extra = key(array_diff_key($this->configs, $this->extensions, [self::Closures => 1]))) {
 			$hint = Nette\Utils\Helpers::getSuggestion(array_keys($this->extensions), $extra);
 			throw new InvalidConfigurationException(
 				sprintf("Found section '%s' in configuration, but corresponding extension is missing", $extra)
 				. ($hint ? ", did you mean '$hint'?" : '.'),
 			);
+		}
+	}
+
+
+	/**
+	 * Runs the closures returned by PHP config files (see PhpAdapter) against the Definitions.
+	 * They run first, at load-time: their add() is immediate and precedes the extensions, while
+	 * hook()/remove() reaching framework services must be deferred into a phase (ADR definitions-dsl).
+	 */
+	private function runConfigClosures(): void
+	{
+		foreach ($this->configs[self::Closures] ?? [] as $closures) {
+			foreach ($closures as $closure) {
+				$closure($this->builder);
+			}
 		}
 	}
 
