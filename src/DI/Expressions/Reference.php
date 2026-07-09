@@ -65,6 +65,16 @@ final class Reference extends Expression
 	{
 		return $this->value === self::Self;
 	}
+
+
+	public function generateCode(DI\Compiler\PhpGenerator $generator): string
+	{
+		return match (true) {
+			$this->isSelf() => '$service',
+			$this->value === DI\ContainerBuilder::ThisContainer => '$this',
+			default => $generator->formatPhp('$this->getService(?)', [$this->value]),
+		};
+	}
 }
 
 
