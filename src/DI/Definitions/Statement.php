@@ -101,7 +101,7 @@ class Statement extends Expression
 			if ($entity->isType()) { // during resolving
 				return new self($entity);
 			} elseif ($entity->isSelf()) {
-				$entity = new Reference((string) $resolver->getCurrentService()?->getName());
+				$entity = new Reference((string) $resolver->getCurrentService()?->getName(throw: false));
 			}
 		}
 
@@ -174,7 +174,7 @@ class Statement extends Expression
 		}
 
 		if ($item instanceof Definition) {
-			$name = $item->getName();
+			$name = $item->getName(throw: false);
 			if ($name === null || $resolver->getContainerBuilder()->getDefinition($name) !== $item) {
 				throw new ServiceCreationException(sprintf("Service '%s' does not match the expected service.", $name));
 			}
