@@ -62,7 +62,7 @@ final class DIExtension extends Nette\DI\CompilerExtension
 	#[Hook(Phase::Register)]
 	private function registerExcludedClasses(ContainerBuilder $builder): void
 	{
-		$builder->addExcludedClasses($this->config->excluded);
+		$builder->excludeFromAutowiring($this->config->excluded);
 	}
 
 
