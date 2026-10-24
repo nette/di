@@ -10,7 +10,7 @@ namespace Nette\DI;
 use Nette;
 use Nette\DI\Compiler\{DependencyChecker, PhpGenerator};
 use Nette\Schema;
-use function count, is_array, sprintf;
+use function array_key_exists, count, is_array, sprintf;
 
 
 /**
@@ -150,11 +150,19 @@ class Compiler
 
 
 	/**
-	 * Adds new configuration.
+	 * Adds new configuration. Once the parameters are expanded, the configuration is expanded on adding.
 	 * @param  array<string, mixed>  $config
 	 */
 	public function addConfig(array $config): static
 	{
+		if (isset($this->config[self::Parameters])) { // the parameters are expanded as soon as their section is processed
+			if (array_key_exists(self::Parameters, $config)) {
+				throw new Nette\InvalidStateException("Section 'parameters' cannot be added once the parameters are expanded.");
+			}
+
+			$config = Helpers::expand($config, $this->builder->parameters);
+		}
+
 		foreach ($config as $section => $data) {
 			$this->configs[$section][] = $data;
 		}
