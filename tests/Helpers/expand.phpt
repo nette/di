@@ -75,6 +75,16 @@ Assert::same(
 	Helpers::expand('%parameters%', ['key1' => 'hello', 'parameters' => 'own']),
 );
 
+// spread items shift the positions that follow, including a gap left by an omitted argument
+Assert::same(
+	[0 => 'a', 'k' => 'v', 1 => 'b', 3 => 'c'],
+	Helpers::expand([new Statement('...', ['%list%']), 2 => 'c'], ['list' => ['a', 'k' => 'v', 'b']]),
+);
+Assert::same(
+	[0 => 'x', 2 => 'c'],
+	Helpers::expand(['x', new Statement('...', ['%list%']), 3 => 'c'], ['list' => []]),
+);
+
 
 Assert::exception(
 	fn() => Helpers::expand('%parameters%', ['key1' => 'hello']),
