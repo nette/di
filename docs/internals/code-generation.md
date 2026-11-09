@@ -1,27 +1,29 @@
 # Code generation & runtime
 
-## Phase C: `generateCode()`
+## `generateCode()` and the Compile phase
 
-`Compiler::generateCode()` builds a `PhpGenerator`, generates the class, then loops
-extensions to let each `afterCompile($class)` edit the code and contribute boot code to
-`initialize()`.
+`Compiler::generateCode()` builds a `Nette\DI\Compiler\PhpGenerator`, generates the
+class, runs the Compile phase on it, and only then emits each extension's
+`initialize()` boot code.
 
 `PhpGenerator::generate()` creates a class extending `Container` (with
 `parent::__construct($params)`), fills the `aliases`/`tags`/`wiring` properties from
 `builder->exportMeta()`, and for **every** definition emits a `createServiceXxx()`
-method by delegating to that definition's `generateMethod` (see resolution.md) — the
-method name is `createService` + the ucfirst'd service name with dots turned into
-`__` (`mail.mailer` → `createServiceMail__mailer`).
-`formatStatement` translates a `Statement` into PHP (`new Foo(...)`, method calls,
-property get/set, static calls, functions), and `convertArguments` turns a `Reference`
-into `$this->getService(...)`, self into `$service`, and the container into `$this`.
+method whose body is that definition's `generateCode()` (see resolution.md) — the
+method name is `Container::getMethodName()`: `createService` + the ucfirst'd service
+name with dots turned into `__` (`mail.mailer` → `createServiceMail__mailer`).
+Each completed expression formats itself in `generateCode()`; `convertArguments`
+turns any `Expression` among plain values into a PHP literal that way (a `Reference`
+into `$this->getService(...)`, self into `$service`, the container into `$this`).
+Service methods are emitted before the Compile phase runs, so a definition added
+in a Compile handler never reaches the container.
 
-## `afterCompile` and `initialize()`
+## Compile handlers and `initialize()`
 
-Extensions use `afterCompile` to mutate the finished `ClassType` — e.g.
-`ParametersExtension` emits `getStaticParameters()`/`getDynamicParameter()`, and
-`DIExtension` sets the parent class, restricts exported metadata, and injects the Tracy
-panel in debug.
+Compile handlers mutate the finished `ClassType` — e.g. `ParametersExtension` emits
+`getStaticParameters()`/`getDynamicParameter()`, and `DIExtension` (ordered after it)
+sets the parent class, restricts exported metadata, and injects the Tracy panel in
+debug.
 
 **The critical distinction:** `$this->initialization` (a per-extension closure,
 emitted into the container's `initialize()` method and invoked there when non-empty)

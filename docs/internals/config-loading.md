@@ -45,9 +45,11 @@ cannot happen there).
 resolved first (a later include wins) and the main file is merged over them. But
 `Compiler::loadConfig()` loads with `merge: false`: the loader returns a **flat list**
 of sources with the main file **appended last**, stored as `$configs[section][] =
-$data` — **the cross-source merge per section happens later**, in phase A via Schema
+$data` — **the cross-source merge per section happens later**, when the extension
+owning the section is initialised in `Compiler::processExtensions()`, via Schema
 (`processSchema` → `Schema\Processor::processMultiple`, where the **last** dataset
-wins — which is what makes the main file override its includes).
+wins — which is what makes the main file override its includes). The `parameters`
+section is a free-form tree merged deeply across layers.
 Merge semantics (`Schema\Helpers::merge`): the **left/new operand wins**; numeric keys
 append (lists concatenate), string keys merge recursively, `null` does not overwrite an
 array, a scalar does; a `PREVENT_MERGING` marker returns the left operand only.
@@ -75,7 +77,9 @@ that matter downstream:
   through and becomes a reference later. So `@foo` is a reference, `'@foo'` is the
   literal text `@foo`.
 - **Entities become `Statement`s.** `Foo(a, b)` → `new Statement('Foo', ['a', 'b'])`;
-  a chain `Foo()::bar()::baz()` nests them.
+  a chain `Foo()::bar()::baz()` nests them. They stay generic until `complete()`
+  (see resolution.md); only a first-class callable `foo(...)` is built directly as a
+  `PartialCall`.
 - **`!` suffix = prevent-merge.** A key ending `!` means "replace, don't merge" and
   injects the `PREVENT_MERGING` marker into an array, or wraps any other value in
   `Config\Replacement`.
@@ -84,11 +88,11 @@ Crucially, the adapter **does not** turn `@service` argument strings into `Refer
 objects — they stay strings until an extension calls `Helpers::filterArguments`
 (see resolution.md).
 
-## `%param%` expansion — once, at the start of phase A
+## `%param%` expansion — once, before any extension gets its config
 
-Because `ParametersExtension` runs **first**, `%param%` is expanded across the entire
-config before any other extension (including `ServicesExtension`) sees its section. In
-`loadConfiguration` it:
+`Compiler::processExtensions()` calls `ParametersExtension::loadConfiguration()`
+**first**, outside the phases, so `%param%` is expanded across the entire config
+before any other extension (including `ServicesExtension`) sees its section. It:
 
 1. replaces each **dynamic** parameter with a `DynamicParameter('$this->getParameter(...)')`
    object;
@@ -97,22 +101,37 @@ config before any other extension (including `ServicesExtension`) sees its secti
 3. expands `%param%` **in the whole rest of the config** (its `compilerConfig` is a
    **reference** to `Compiler::$configs`).
 
+Configuration added by `Compiler::addConfig()` after that is expanded on adding (a
+`parameters` section can no longer be added then), so late config is not left with
+raw placeholders.
+
 `Helpers::expand()`: a `%%` is a literal `%`; a placeholder that is the **entire
 string** (`%foo%` alone) returns the value **as-is** (so `%mailer%` can return a whole
 array), otherwise it concatenates into a string (a non-scalar embedded in a larger
-string throws; a *dynamic* value embedded in one becomes a `::implode` `Statement`);
-dotted notation `%foo.bar%` reaches into nested arrays; a cyclic reference or a
-missing parameter throws.
+string throws; a *dynamic* value embedded in one becomes an `implode` `Call`);
+dotted notation `%foo.bar%` reaches into nested arrays, and into a dynamic value as
+generated PHP array access; a cyclic reference or a missing parameter throws. A list
+item `...(%array%)` spreads an array known at compile time into the surrounding list.
+It walks into expressions through `Expression::transformValues()`.
 
 ## Static vs dynamic parameters
 
 A value that varies by environment (an env var, `baseUrl` from the request) must stay
-**dynamic**. Names are declared via `Compiler::setDynamicParameterNames()` (Bootstrap
-passes the dynamic-parameter names plus `baseUrl`, which is always dynamic).
-`ParametersExtension::afterCompile` splits them: **static** parameters are baked into
-`getStaticParameters()`; **dynamic** ones (carrying a `DynamicParameter` or `Statement`)
-generate a `getDynamicParameter($key)` computed at runtime; and dynamic-value
-**validation** is emitted into `initialize()` as `Validators::assert()`. At runtime
+**dynamic**. It is marked either by `Compiler::setDynamicParameterNames()` (Bootstrap
+passes the dynamic-parameter names plus `baseUrl`, which is always dynamic) or by a
+`Nette\DI\DynamicValue` placed anywhere in the parameters tree (its value is the
+default). A name may be a key path, so a value nested inside a parameter can be
+dynamic; its runtime name is the dot-joined path, read by `getParameter('db.password')`
+but **not listed under that name by `getParameters()`**, which shows it inside its
+parent. A key containing a dot on such a path, or one dynamic parameter nested inside
+another, throws. A `DynamicValue` serializes as an empty object, so its default is not
+part of a cache key built from the config.
+
+`ParametersExtension`'s Compile handler splits them: **static** parameters are baked
+into `getStaticParameters()`; a parameter holding a `DynamicParameter` or any other
+`Expression` anywhere in its value is **dynamic** and generates an arm of
+`getDynamicParameter($key)` computed at runtime; and dynamic-value **validation** is
+emitted into `initialize()` as `Validators::assert()`. At runtime
 `Container::getParameter()` lazily computes a dynamic parameter on first access
 (deadlock-guarded). `Helpers::escape()` (`%`→`%%`, leading `@`→`@@`) is the inverse,
 used by Bootstrap on programmatically-injected values so they aren't misread as

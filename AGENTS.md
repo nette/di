@@ -9,8 +9,9 @@ internally and the rationale behind key design decisions - lives in `docs/`.
 Consult it before non-trivial changes; it is the source of truth from which the
 public manual is distilled.
 
-The compiler is the richest emergent model in the framework: an A/B/C phase system
-where **what is safe to do depends entirely on which phase you are in**. Read
+The compiler is the richest emergent model in the framework: a phase system
+(Register, Discover, Modify, Compile) where **what is safe to do depends entirely on
+which phase you are in**. Read
 `docs/internals/` before changing compilation, resolution, or code generation - it
 will save you from the classic phase-ordering bugs.
 
@@ -67,12 +68,14 @@ composer phpstan
 The container has **two worlds**: at compile time only *definitions* (recipes)
 exist in `ContainerBuilder`; at runtime only *instances* exist in `Container`.
 `%param%` and `@service` are text markers translated during compilation, already
-baked into code at runtime. The compile timeline is three phases (see
-`docs/internals/compilation.md`), and most bugs come from ignoring it:
+baked into code at runtime. The compile timeline is four phases, whose handlers
+extensions mark with `#[Hook]` (see `docs/internals/compilation.md`), and most bugs
+come from ignoring it:
 
-- **Don't look services up by type in `loadConfiguration()`.** The graph is
-  incomplete (user `services:` register last) and `getByType()` forces a premature
-  resolve. Move type introspection to `beforeCompile()`. `findByTag()` is fine any time.
+- **Don't look services up by type in the Register phase** (legacy
+  `loadConfiguration()`). The graph is incomplete (user `services:` loads after it) and
+  `getByType()` forces a premature resolve. Move type introspection to Discover or
+  Modify (legacy `beforeCompile()`). `findByTag()` is fine any time.
 - **`getByType()` during `resolve()` throws `NotAllowedDuringResolvingException`.**
 - **`@Type` is a *type* reference, not a service name** - autowiring translates it
   to a name in the `complete` phase, so it stays unresolved during `resolve()`.

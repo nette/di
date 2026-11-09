@@ -1,53 +1,83 @@
 # Compilation phases & introspection safety
 
-`Compiler::compile()` is three steps, and the whole model hinges on what each
-guarantees:
+`Compiler::compile()` runs four phases (`Nette\DI\Phase`), and the whole model hinges
+on what each guarantees:
 
 ```php
-$this->processExtensions();     // PHASE A: schemas + loadConfiguration
-$this->processBeforeCompile();  // PHASE B: resolve + beforeCompile + complete
-return $this->generateCode();   // PHASE C: generate + afterCompile
+$this->processExtensions();             // parameters, extensions:, Register phase, services:
+$this->runPhase(Phase::Discover);
+$this->runPhase(Phase::Modify);         // resolve before and after every handler
+$this->builder->complete();             // argument autowiring, graph frozen
+return $this->generateCode();           // generate the class, then the Compile phase
 ```
 
-- **Phase A** fills the definition graph. Service **types are not yet reliably known.**
-- **Phase B** resolves all types (`resolve`), lets extensions edit the graph
-  (`beforeCompile`), then **autowires arguments** (`complete`).
-- **Phase C** generates PHP and lets extensions touch the code.
+Register fills the graph unconditionally, Discover registers conditionally (what is
+not there yet), Modify edits existing definitions with types resolved, Compile edits
+the generated `ClassType`. What each guarantees is below.
 
-## Extension order is deliberate — and load-bearing
+## Handlers, not hand-ordered extensions
 
-`processExtensions()` runs `getConfigSchema` → `setConfig` → `loadConfiguration` on
-each extension, but in a carefully controlled order:
+A phase is a list of handlers collected from all extensions: methods marked
+`#[Nette\DI\Attributes\Hook(Phase::X, before: …, after: …)]` (private methods work), or
+closures registered by `CompilerExtension::hook()` from an overridden
+`registerHooks()`, which runs after the extension's config is set, so it can register
+conditionally. Before a phase runs, its handlers are sorted by
+`Helpers::sortByConstraints()`; without constraints they keep registration order
+(extension order, then method order).
 
-1. **`ParametersExtension` + `ExtensionsExtension` first.** Parameters must expand
-   `%param%` across the *whole* config before any other extension sees its section;
-   Extensions registers further extensions from `extensions:`, so it must exist before
-   the rest run.
-2. **`SearchExtension` just before `DecoratorExtension`** — Search registers
-   discovered classes (in its `beforeCompile`) so Decorator can then apply setup/tags
-   to them.
-3. Everyone else: all `setConfig`, then all `loadConfiguration`.
-4. **`InjectExtension` moved to the very end** — its `beforeCompile` must see the
-   setups added by everyone else.
-5. **`ServicesExtension` last** — the user `services:` section always gets the last
-   word and can override anything an extension set.
+- `before`/`after` name **extension classes** (matched by `is_a` on the handler's
+  owning extension), not extension names, and constrain against every handler of that
+  extension in the phase. A class that does not exist is silently ignored (an optional
+  extension may be absent), except a name resembling a present one, which warns.
+- `after: '*'` means after every handler that does not itself say `after: '*'`
+  (InjectExtension uses it). A cycle throws.
+- A handler gets the `ContainerBuilder`, in Compile the `ClassType`; a `#[Hook]`
+  method whose parameter type does not accept that throws when registered.
+- A handler may schedule hooks into a **later** phase. Scheduling into the running or a
+  finished phase throws (it would be silently dropped), and so does a Register hook
+  ordered relative to `ServicesExtension`, which loads only after Register.
 
-Two errors are guarded at the end: an extension registered later than it should have
-been, and an orphan config section with no matching extension (with a "did you mean"
-suggestion).
+The legacy `loadConfiguration()` / `beforeCompile()` / `afterCompile()` still work:
+`CompilerExtension::registerLegacyHandlers()` maps an overridden one onto Register /
+Modify / Compile as an unconstrained handler. They are soft-deprecated in favour of
+`#[Hook]`.
 
-At the end of phase A the graph is **complete in count** (every extension and the
-user registered what they meant to), but service types from factory return values
-are unresolved, arguments are not autowired, and `@service` references are still
-partly strings — which is exactly why type introspection here is unreliable.
+## What is not a phase
+
+`processExtensions()` calls `loadConfiguration()` of three extensions directly:
+
+1. **`ParametersExtension` + `ExtensionsExtension` first** (repeated while
+   `extensions:` adds more). Parameters expand `%param%` across the *whole* config
+   before any other extension gets its config; `extensions:` must register the rest
+   before they are initialised (`setConfig()` + `registerHooks()`) and Register runs.
+2. **`ServicesExtension` last**, after Register: the user `services:` section gets the
+   last word and can override anything an extension registered. It is not a handler,
+   which is why nothing in Register can be ordered after it.
+
+Two errors are guarded: an extension added after the others were initialised (from
+`registerHooks()` or a Register handler), and a config section with no matching
+extension (with a "did you mean" suggestion).
+
+## The built-in extensions, by phase
+
+| extension | Register | Discover | Modify | Compile |
+|---|---|---|---|---|
+| `SearchExtension` | scans directories | adds classes not yet registered | | |
+| `DIExtension` | excluded classes | | lazy proxies | container class, after `ParametersExtension` |
+| `DecoratorExtension` | | | setup/tags, before `InjectExtension` | |
+| `InjectExtension` | | | `after: '*'` | |
+| `ParametersExtension` | | | | `getStaticParameters()` etc. |
+
+Because Search adds its services in Discover, Decorator needs no ordering against it;
+Inject runs last in Modify to see the setups added by everyone else.
 
 ## When `ContainerBuilder` introspection is safe
 
-This is the question every extension author hits. Two flags and one exception decide
-it. `ContainerBuilder` tracks `needsResolve` (set `true` after **any** definition
-change) and `resolving` (`true` while `resolve()` runs). The type-lookup methods
-(`getByType`, `getDefinitionByType`, `findByType`, `findAutowired`) all route through
-a private guard:
+`ContainerBuilder` tracks `needsResolve` (set by adding or removing a definition, by
+excluded classes and by a definition's notifier on a change of its type, autowiring or
+creator; a setup or a tag does not set it) and `resolving` (`true` while `resolve()`
+runs). The type-lookup methods (`getByType`, `getDefinitionByType`, `findByType`,
+`findAutowired`) all route through a private guard:
 
 - if `resolving` → **throw `NotAllowedDuringResolvingException`** (you are inside
   `resolve()`);
@@ -64,28 +94,29 @@ excluded classes), while `findByType` scans all definitions by declared type and
 
 Phase by phase:
 
-- **`loadConfiguration()` (phase A) — type introspection is unreliable.** The graph is
-  incomplete (later extensions and the user `services:` are not registered yet). A
-  `getByType()` "works" but answers from a partial graph *and* forces a premature
-  resolve. Rule: **only register definitions here; do not look up by type.**
-  `findByTag()` is fine.
-- **`beforeCompile()` (phase B) — the right place.** `processBeforeCompile` runs
-  `builder->resolve()` **first** (types resolved, autowiring index built), *then* the
-  `beforeCompile()` loop, and `builder->complete()` **only after** all of them. So in
-  `beforeCompile` every definition exists, types are resolved, and
-  `getByType`/`findByType`/`findByTag` are **reliable** — but **arguments are not yet
-  autowired**. Editing a definition here sets `needsResolve` (via a notifier hook
-  installed by `addDefinition`), and the next `getByType()` transparently
-  re-resolves, so you can freely interleave edits and queries. This holds only
-  until `complete()`, which detaches all notifiers — the graph is frozen from
+- **Register — type introspection is unreliable.** The graph is incomplete (other
+  extensions and `services:` are not registered yet). A `getByType()` "works" but
+  answers from a partial graph *and* forces a premature resolve. Rule: **only register
+  definitions here; do not look up by type.** `findByTag()` is fine.
+- **Discover — lookups are reliable, direct reads are not.** Every definition exists,
+  and the guarded lookups resolve lazily, so "is there already a service of type X?"
+  is answered correctly. But no resolve runs at the start of the phase, so
+  `$def->getType()` read directly can still be `null` for a service whose type comes
+  from its factory.
+- **Modify — the right place to edit.** `ContainerBuilder::resolve()` runs before the
+  phase and after every handler, so even a direct `getType()` is filled; the call is a
+  no-op unless `needsResolve` is set. **Arguments are not yet autowired.** Edits and
+  queries can interleave freely.
+- **`complete()`** after Modify always resolves once more (a definition nested in a
+  factory has no notifier), then detaches all notifiers — the graph is frozen from
   there on.
-- **`afterCompile()` (phase C)** operates on the generated `ClassType`, not the
-  builder.
+- **Compile** operates on the generated `ClassType`, not the builder.
 
 | I want to… | phase |
 |---|---|
-| register a service | `loadConfiguration()` |
-| look up by **tag** and edit definitions | `loadConfiguration()` or `beforeCompile()` |
-| look up by **type** | **`beforeCompile()`** |
-| touch generated code | `afterCompile()` |
+| register a service | Register |
+| register a service unless one of its type exists | Discover |
+| look up by **tag** and edit definitions | any builder phase |
+| look up by **type** and edit definitions | Modify |
+| touch generated code | Compile |
 | run code after container start | `$this->initialization` (see code-generation.md) |
