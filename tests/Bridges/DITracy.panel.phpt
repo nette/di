@@ -37,3 +37,13 @@ $html = $panel->getPanel();
 Assert::contains('admin', $html);
 Assert::notContains('secret1', $html);
 Assert::notContains('secret2', $html);
+
+
+// secret parameters are hidden whatever their key
+$container = createContainer(new DI\Compiler, [
+	'parameters' => ['api' => ['url' => 'example.com', 'value' => new DI\SecretValue]],
+], ['api.value' => 'secret3']);
+
+$html = (new Nette\Bridges\DITracy\ContainerPanel($container))->getPanel();
+Assert::contains('example.com', $html);
+Assert::notContains('secret3', $html);

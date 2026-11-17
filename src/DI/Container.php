@@ -75,6 +75,16 @@ class Container
 	}
 
 
+	/**
+	 * Returns the names of parameters marked as secret, which tools must not show.
+	 * @return list<string>
+	 */
+	public function getSecretParameterNames(): array
+	{
+		return [];
+	}
+
+
 	/** @return mixed[] */
 	protected function getStaticParameters(): array
 	{

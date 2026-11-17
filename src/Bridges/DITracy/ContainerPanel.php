@@ -58,9 +58,27 @@ class ContainerPanel implements Tracy\IBarPanel
 			$file = $rc->getFileName();
 			$parameters = $rc->getMethod('getStaticParameters')->getDeclaringClass()->getName() === Container::class
 				? null
-				: $container->getParameters();
+				: self::hideSecrets($container->getParameters(), $container->getSecretParameterNames());
 			$keysToHide = Tracy\Debugger::getBlueScreen()->keysToHide;
 			require __DIR__ . '/dist/panel.phtml';
 		});
+	}
+
+
+	/**
+	 * Wraps the values of secret parameters so that the dump does not show them.
+	 * @param  mixed[]  $parameters
+	 * @param  list<string>  $names
+	 * @return mixed[]
+	 */
+	private static function hideSecrets(array $parameters, array $names): array
+	{
+		foreach ($names as $name) {
+			$ref = &Nette\Utils\Arrays::getRef($parameters, explode('.', $name));
+			$ref = new \SensitiveParameterValue($ref);
+			unset($ref);
+		}
+
+		return $parameters;
 	}
 }
