@@ -1,5 +1,35 @@
 # Upgrading nette/di
 
+## 3.3.0
+
+- **Removed** a `@return` annotation on a service factory method (deprecated since 3.1.0): declare a native return type; the annotation is no longer read, so the type of the service is unknown (a926323f)
+- **Removed** `%parameters%` in configuration (deprecated since 3.2.0): use the `@container::getParameters()` call; using it throws `Nette\DeprecatedException` (5b3b0ef1)
+- **Removed** passing arguments to a service reference in configuration, as in `@service(args)` (deprecated since 3.2.4): pass the arguments where the service is defined; using it throws `Nette\DI\ServiceCreationException` (5b3b0ef1)
+- **Renamed** the NEON placeholder `...` in entity arguments → `_`; using the old form throws `Nette\DI\InvalidConfigurationException` (deprecated since 3.1.0) (5b3b0ef1)
+- **Renamed** `Nette\DI\Definitions\Definition` → `Nette\DI\Definition`; the old name is silently deprecated (alias since 3.2.8) (61b0f269)
+- **Renamed** `Nette\DI\Definitions\Reference` → `Nette\DI\Expressions\Reference`; the old name is silently deprecated (60913405)
+- **Renamed** `Nette\DI\Autowiring` → `Nette\DI\Compiler\Autowiring`; the old name is silently deprecated (dda34bf7)
+- **Renamed** `Nette\DI\DependencyChecker` → `Nette\DI\Compiler\DependencyChecker`; the old name is silently deprecated (dda34bf7)
+- **Renamed** `Nette\DI\PhpGenerator` → `Nette\DI\Compiler\PhpGenerator`; the old name is silently deprecated (dda34bf7)
+- **Renamed** `Nette\DI\Resolver` → `Nette\DI\Compiler\Resolver` (marked @internal); it is the parameter type of `Nette\DI\Definition::complete()` and `Nette\DI\Definition::resolveType()`; the old name is silently deprecated (dda34bf7)
+- **Changed** `Nette\DI\Extensions\ParametersExtension::afterCompile()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (06c1fd73)
+- **Changed** `Nette\DI\Extensions\InjectExtension::beforeCompile()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (83c76c89)
+- **Changed** `Nette\DI\Extensions\DIExtension::loadConfiguration()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (71e78a23)
+- **Changed** `Nette\DI\Extensions\DIExtension::beforeCompile()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (71e78a23)
+- **Changed** `Nette\DI\Extensions\DIExtension::afterCompile()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (71e78a23)
+- **Changed** `Nette\DI\Extensions\DecoratorExtension::beforeCompile()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (71e78a23)
+- **Changed** `Nette\DI\Extensions\SearchExtension::loadConfiguration()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (83c76c89)
+- **Changed** `Nette\DI\Extensions\SearchExtension::beforeCompile()` no longer does the work, which runs as a private `#[Nette\DI\Attributes\Hook]` handler; calling the method directly does nothing (83c76c89)
+- **Deprecated** `Nette\DI\CompilerExtension::loadConfiguration()`: mark a method taking `Nette\DI\ContainerBuilder` with `#[Nette\DI\Attributes\Hook(Nette\DI\Phase::Register)]` instead of overriding it; the old name is silently deprecated (049b7223)
+- **Deprecated** `Nette\DI\CompilerExtension::beforeCompile()`: mark a method taking `Nette\DI\ContainerBuilder` with `#[Nette\DI\Attributes\Hook(Nette\DI\Phase::Modify)]` instead of overriding it; the old name is silently deprecated (049b7223)
+- **Deprecated** `Nette\DI\CompilerExtension::afterCompile()`: mark a method taking `Nette\PhpGenerator\ClassType` with `#[Nette\DI\Attributes\Hook(Nette\DI\Phase::Compile)]` instead of overriding it; the old name is silently deprecated (049b7223)
+- **Deprecated** `Nette\DI\Definition::generateMethod()`: implement `generateCode(Nette\DI\Compiler\PhpGenerator $generator): string` returning the method body instead; the method is no longer abstract; the old name is silently deprecated (afd3d6d4)
+- **Deprecated** `Nette\DI\Compiler\PhpGenerator::formatStatement()`: call `generateCode()` on the `Nette\DI\Definitions\Statement` instead; the old name is silently deprecated (547bafab)
+- **Signature** `Nette\DI\Definitions\ServiceDefinition::getCreator()` now returns `Nette\DI\Expression`; previously `Nette\DI\Definitions\Statement`; a first-class callable `create: foo(...)` yields `Nette\DI\Expressions\PartialCall`, so check `instanceof Nette\DI\Definitions\Statement` before reading its entity or arguments (37a5216e)
+- **Signature** `Nette\DI\Definitions\ServiceDefinition::getFactory()` now returns `Nette\DI\Expression`; previously `Nette\DI\Definitions\Statement`; check `instanceof Nette\DI\Definitions\Statement` before reading its entity or arguments (37a5216e)
+- **Changed** `Nette\DI\Compiler::addConfig()` called after the parameters are expanded now expands the added configuration immediately and throws `Nette\InvalidStateException` for a `parameters` section; previously the configuration stayed unexpanded and a late `parameters` section was ignored (83d9550a)
+- **Changed** `Nette\DI\ContainerLoader::load()` now throws `Nette\UnexpectedValueException` when the generator returns anything but the code as a string or nothing (d1a89af7)
+
 ## 3.2.8
 
 - **Renamed** `Nette\DI\Definitions\Definition` → `Nette\DI\Definition`; the old name still works as an alias (ab66fdcd)
