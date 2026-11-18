@@ -1,8 +1,8 @@
 # DI internals
 
 How Nette DI compiles a container, for agents editing it. The compiler is the
-richest emergent model in the framework: four phases (Register, Discover, Modify,
-Compile) driven by extension handlers across `Compiler`/`ContainerBuilder`/`Resolver`,
+richest emergent model in the framework: five phases (Setup, Register, Discover,
+Modify, Compile) driven by extension handlers across `Compiler`/`ContainerBuilder`/`Resolver`,
 where **what is safe to do depends entirely on which phase you are in**. Split by seam:
 
 - **[compilation.md](compilation.md)** — the phases, handler ordering, and the rule
@@ -53,8 +53,10 @@ below runs only at (re)compilation.
 Loader.load()        configs from files; NEON → Statement/array; '@' in quotes → @@
 Compiler::compile()
 ├─ processExtensions()
-│   ParametersExtension, ExtensionsExtension → %param% expanded across the whole config
-│   other extensions: config merged & validated, registerHooks()
+│   SETUP      extensions initialised one by one in Setup order: config merged &
+│              validated, registerHooks(), its Setup handlers; repeated for added ones
+│              ParametersExtension first → %param% expanded across the whole config
+│              ExtensionsExtension → extensions: section registered
 │   REGISTER   handlers register definitions   [types not reliable]
 │   ServicesExtension → services: → Definition objects   [graph complete in count]
 ├─ DISCOVER    conditional registration; type lookups resolve lazily

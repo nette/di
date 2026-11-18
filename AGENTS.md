@@ -10,7 +10,7 @@ Consult it before non-trivial changes; it is the source of truth from which the
 public manual is distilled.
 
 The compiler is the richest emergent model in the framework: a phase system
-(Register, Discover, Modify, Compile) where **what is safe to do depends entirely on
+(Setup, Register, Discover, Modify, Compile) where **what is safe to do depends entirely on
 which phase you are in**. Read
 `docs/internals/` before changing compilation, resolution, or code generation - it
 will save you from the classic phase-ordering bugs.
@@ -68,9 +68,13 @@ composer phpstan
 The container has **two worlds**: at compile time only *definitions* (recipes)
 exist in `ContainerBuilder`; at runtime only *instances* exist in `Container`.
 `%param%` and `@service` are text markers translated during compilation, already
-baked into code at runtime. The compile timeline is four phases, whose handlers
+baked into code at runtime. The compile timeline is five phases, whose handlers
 extensions mark with `#[Hook]` (see `docs/internals/compilation.md`), and most bugs
 come from ignoring it:
+
+- **Setup is not like the other phases.** It is the order in which extensions are
+  initialised, each running its Setup handlers right after its `registerHooks()`;
+  its `before`/`after` order extensions and are read from the attributes.
 
 - **Don't look services up by type in the Register phase** (legacy
   `loadConfiguration()`). The graph is incomplete (user `services:` loads after it) and

@@ -4,7 +4,10 @@
  * Test: Compiler fails loudly instead of silently dropping mis-scheduled hooks.
  * (a) a hook scheduled into the phase currently running would be dropped -> exception;
  * (b) a hook scheduled into a phase that has already finished would be dropped -> exception;
- * (c) a Register hook ordered relative to ServicesExtension can never be honoured -> exception.
+ * (c) a Register hook ordered relative to ServicesExtension can never be honoured -> exception;
+ * (f) manual hook(Setup, before/after) can never affect extension ordering -> exception;
+ * (g) a Setup constraint between an extension registered during Setup and an earlier one
+ *     that cannot be honoured -> exception.
  */
 
 use Nette\DI;
@@ -198,4 +201,205 @@ Assert::exception(
 	},
 	Nette\InvalidStateException::class,
 	'%a%doModify() is a Modify phase handler, so its parameter must accept Nette\DI\ContainerBuilder%a%',
+);
+
+
+class WrongSetupSignature extends DI\CompilerExtension
+{
+	#[Hook(Phase::Setup)]
+	public function doSetup(Nette\PhpGenerator\ClassType $class): void
+	{
+	}
+}
+
+Assert::exception(
+	function () {
+		$compiler = new DI\Compiler;
+		$compiler->addExtension('x', new WrongSetupSignature);
+		$compiler->compile();
+	},
+	Nette\InvalidStateException::class,
+	'%a%doSetup() is a Setup phase handler, so its parameter must accept Nette\DI\ContainerBuilder%a%',
+);
+
+
+// (f) manual hook(Setup, before:) throws - Setup ordering is extension-level only
+class ManualSetupConstraint extends DI\CompilerExtension
+{
+	public function registerHooks(): void
+	{
+		$this->hook(Phase::Setup, fn() => null, before: 'y');
+	}
+}
+
+Assert::exception(
+	function () {
+		$compiler = new DI\Compiler;
+		$compiler->addExtension('x', new ManualSetupConstraint);
+		$compiler->compile();
+	},
+	Nette\InvalidStateException::class,
+	'Setup phase ordering is declared via #[Hook] attributes (which order the extensions), not via before/after on a manual hook() call.',
+);
+
+
+// attribute Setup before/after is fine, and so is a manual Setup hook without constraints
+class SetupOrdered extends DI\CompilerExtension
+{
+	public static array $log = [];
+
+
+	public function registerHooks(): void
+	{
+		parent::registerHooks();
+		$this->hook(Phase::Setup, function () {
+			self::$log[] = 'manual setup';
+		});
+	}
+
+
+	#[Hook(Phase::Setup, before: '*')]
+	public function doSetup(ContainerBuilder $builder): void
+	{
+		self::$log[] = 'setup';
+	}
+
+
+	#[Hook(Phase::Register)]
+	public function doRegister(ContainerBuilder $builder): void
+	{
+		self::$log[] = 'register';
+	}
+}
+
+$compiler = new DI\Compiler;
+$compiler->addExtension('x', new SetupOrdered);
+$compiler->compile();
+Assert::same(['setup', 'manual setup', 'register'], SetupOrdered::$log);
+
+
+// the Setup phase is finished once all extensions are initialised
+class SchedulesIntoSetup extends DI\CompilerExtension
+{
+	#[Hook(Phase::Register)]
+	public function doRegister(ContainerBuilder $builder): void
+	{
+		$this->hook(Phase::Setup, fn() => null);
+	}
+}
+
+Assert::exception(
+	function () {
+		$compiler = new DI\Compiler;
+		$compiler->addExtension('x', new SchedulesIntoSetup);
+		$compiler->compile();
+	},
+	Nette\InvalidStateException::class,
+	'Cannot schedule a hook into phase Setup, which has already finished%a%',
+);
+
+
+// (g) an extension registered during Setup with a 'before' constraint that already ran throws;
+// an 'after' constraint pointing at an already initialised extension is naturally satisfied
+class LateFirstBird extends DI\CompilerExtension
+{
+	#[Hook(Phase::Setup, before: '*')]
+	public function doSetup(ContainerBuilder $builder): void
+	{
+	}
+}
+
+class AddsLateExtension extends DI\CompilerExtension
+{
+	public function __construct(
+		private DI\CompilerExtension $late,
+	) {
+	}
+
+
+	#[Hook(Phase::Setup)]
+	public function doSetup(ContainerBuilder $builder): void
+	{
+		$this->compiler->addExtension('late', $this->late);
+	}
+}
+
+Assert::exception(
+	function () {
+		$compiler = new DI\Compiler;
+		$compiler->addExtension('adder', new AddsLateExtension(new LateFirstBird));
+		$compiler->compile();
+	},
+	Nette\InvalidStateException::class,
+	"Extension 'late' declares a Setup hook with before: '*', but it was registered too late - the targeted Setup hooks have already run. Register the extension directly instead of dynamically.",
+);
+
+
+class LateFollower extends DI\CompilerExtension
+{
+	#[Hook(Phase::Setup, after: AddsLateExtension::class)]
+	public function doSetup(ContainerBuilder $builder): void
+	{
+	}
+}
+
+Assert::noError(function () {
+	$compiler = new DI\Compiler;
+	$compiler->addExtension('adder', new AddsLateExtension(new LateFollower));
+	$compiler->compile();
+});
+
+
+// an 'after' constraint of an already initialised extension pointing at an extension registered later throws
+class WaitsForLateFollower extends DI\CompilerExtension
+{
+	#[Hook(Phase::Setup, after: LateFollower::class)]
+	public function doSetup(ContainerBuilder $builder): void
+	{
+	}
+}
+
+Assert::exception(
+	function () {
+		$compiler = new DI\Compiler;
+		$compiler->addExtension('adder', new AddsLateExtension(new LateFollower));
+		$compiler->addExtension('waiting', new WaitsForLateFollower);
+		$compiler->compile();
+	},
+	Nette\InvalidStateException::class,
+	"Extension 'waiting' declares a Setup hook with after: LateFollower, but extension 'late' was registered too late - the Setup hooks of 'waiting' have already run. Register extension 'late' directly instead of dynamically.",
+);
+
+
+class LastBird extends DI\CompilerExtension
+{
+	#[Hook(Phase::Setup, after: '*')]
+	public function doSetup(ContainerBuilder $builder): void
+	{
+	}
+}
+
+Assert::exception(
+	function () {
+		$compiler = new DI\Compiler;
+		$compiler->addExtension('adder', new AddsLateExtension(new LateFollower));
+		$compiler->addExtension('last', new LastBird);
+		$compiler->compile();
+	},
+	Nette\InvalidStateException::class,
+	"Extension 'last' declares a Setup hook with after: '*', but extension 'late' was registered too late%a%",
+);
+
+
+// the extensions: section registers extensions in the Setup phase too
+Assert::exception(
+	function () {
+		$compiler = new DI\Compiler;
+		$compiler->addExtension('extensions', new DI\Extensions\ExtensionsExtension);
+		$compiler->addExtension('waiting', new WaitsForLateFollower);
+		$compiler->addConfig(['extensions' => ['late' => LateFollower::class]]);
+		$compiler->compile();
+	},
+	Nette\InvalidStateException::class,
+	"Extension 'waiting' declares a Setup hook with after: LateFollower, but extension 'late' was registered too late%a%",
 );

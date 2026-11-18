@@ -1,19 +1,20 @@
 # Compilation phases & introspection safety
 
-`Compiler::compile()` runs four phases (`Nette\DI\Phase`), and the whole model hinges
+`Compiler::compile()` runs five phases (`Nette\DI\Phase`), and the whole model hinges
 on what each guarantees:
 
 ```php
-$this->processExtensions();             // parameters, extensions:, Register phase, services:
+$this->processExtensions();             // Setup while initialising extensions, Register, services:
 $this->runPhase(Phase::Discover);
 $this->runPhase(Phase::Modify);         // resolve before and after every handler
 $this->builder->complete();             // argument autowiring, graph frozen
 return $this->generateCode();           // generate the class, then the Compile phase
 ```
 
-Register fills the graph unconditionally, Discover registers conditionally (what is
-not there yet), Modify edits existing definitions with types resolved, Compile edits
-the generated `ClassType`. What each guarantees is below.
+Setup prepares the environment (parameters, further extensions), Register fills the
+graph unconditionally, Discover registers conditionally (what is not there yet),
+Modify edits existing definitions with types resolved, Compile edits the generated
+`ClassType`. Setup is of a different kind than the other four, see below.
 
 ## Handlers, not hand-ordered extensions
 
@@ -42,31 +43,62 @@ The legacy `loadConfiguration()` / `beforeCompile()` / `afterCompile()` still wo
 Modify / Compile as an unconstrained handler. They are soft-deprecated in favour of
 `#[Hook]`.
 
+## Setup: the order of initialising extensions
+
+Register, Discover, Modify and Compile share one model: collect the handlers of all
+extensions, sort, run. Setup does not. It is the order in which `processExtensions()`
+initialises the extensions, because a Setup handler changes what the initialisation
+of the following ones sees: `ParametersExtension` (`before: '*'`) expands `%param%`
+across the *whole* config before any other extension's config is validated, and
+`ExtensionsExtension` (`after: ParametersExtension`) adds the extensions of the
+`extensions:` section, which still wait for initialisation.
+
+`processExtensions()` takes the extensions not yet initialised (all but
+`ServicesExtension`), orders them by `sortExtensionsBySetupHooks()`, and for each one
+validates its config, calls `registerHooks()` and immediately runs that extension's
+Setup handlers (`runPhaseForExtension()`). It repeats while extensions keep being
+added. Consequences no other phase has:
+
+- **Constraints order extensions, not handlers.** They must be known before
+  `registerHooks()` runs, so `getSetupConstraints()` reads them from the `#[Hook]`
+  attributes by reflection, `registerAttributeHandlers()` does not pass them on, and a
+  manual `hook(Phase::Setup, …)` with `before`/`after` throws. All Setup hooks of one
+  extension are merged into its constraints; an extension overriding `registerHooks()`
+  without the parent call is still ordered by them.
+- **Late extensions.** An extension added during Setup is initialised after every
+  earlier one. A Setup constraint that would need otherwise (the late one says
+  `before:` an initialised extension or `'*'`, or an initialised one says `after:` the
+  late one or `'*'`) throws in `checkLateSetupConstraints()` rather than being silently
+  violated. The fix is to register the late extension directly.
+- A Setup handler gets the `ContainerBuilder`, but the graph is empty and the config of
+  later extensions is not validated yet. Once the loop ends, Setup counts as finished.
+
+The parameters and extensions handlers only call the public `loadConfiguration()` of
+their extension (so a subclass of `ExtensionsExtension` overriding it replaces the
+registration), and `registerLegacyHandlers()` does not map it onto Register for them.
+`Compiler::addConfig()` expands a config added once the `parameters` section is
+processed.
+
 ## What is not a phase
 
-`processExtensions()` calls `loadConfiguration()` of three extensions directly:
+**`ServicesExtension` is loaded last**, after Register, by `processExtensions()`
+itself: the user `services:` section gets the last word and can override anything an
+extension registered. It is not a handler, which is why nothing in Register can be
+ordered relative to it.
 
-1. **`ParametersExtension` + `ExtensionsExtension` first** (repeated while
-   `extensions:` adds more). Parameters expand `%param%` across the *whole* config
-   before any other extension gets its config; `extensions:` must register the rest
-   before they are initialised (`setConfig()` + `registerHooks()`) and Register runs.
-2. **`ServicesExtension` last**, after Register: the user `services:` section gets the
-   last word and can override anything an extension registered. It is not a handler,
-   which is why nothing in Register can be ordered after it.
-
-Two errors are guarded: an extension added after the others were initialised (from
-`registerHooks()` or a Register handler), and a config section with no matching
-extension (with a "did you mean" suggestion).
+Two errors are guarded: an extension added after Setup (from a Register handler), and
+a config section with no matching extension (with a "did you mean" suggestion).
 
 ## The built-in extensions, by phase
 
-| extension | Register | Discover | Modify | Compile |
-|---|---|---|---|---|
-| `SearchExtension` | scans directories | adds classes not yet registered | | |
-| `DIExtension` | excluded classes | | lazy proxies | container class, after `ParametersExtension` |
-| `DecoratorExtension` | | | setup/tags, before `InjectExtension` | |
-| `InjectExtension` | | | `after: '*'` | |
-| `ParametersExtension` | | | | `getStaticParameters()` etc. |
+| extension | Setup | Register | Discover | Modify | Compile |
+|---|---|---|---|---|---|
+| `ParametersExtension` | expands parameters, `before: '*'` | | | | `getStaticParameters()` etc. |
+| `ExtensionsExtension` | adds extensions, after `ParametersExtension` | | | | |
+| `SearchExtension` | | scans directories | adds classes not yet registered | | |
+| `DIExtension` | | excluded classes | | lazy proxies | container class, after `ParametersExtension` |
+| `DecoratorExtension` | | | | setup/tags, before `InjectExtension` | |
+| `InjectExtension` | | | | `after: '*'` | |
 
 Because Search adds its services in Discover, Decorator needs no ordering against it;
 Inject runs last in Modify to see the setups added by everyone else.
@@ -94,6 +126,8 @@ excluded classes), while `findByType` scans all definitions by declared type and
 
 Phase by phase:
 
+- **Setup — nothing to introspect.** Only the definitions registered by earlier Setup
+  handlers exist; prepare the environment, do not register services here.
 - **Register — type introspection is unreliable.** The graph is incomplete (other
   extensions and `services:` are not registered yet). A `getByType()` "works" but
   answers from a partial graph *and* forces a premature resolve. Rule: **only register
@@ -114,6 +148,7 @@ Phase by phase:
 
 | I want to… | phase |
 |---|---|
+| add extensions, adjust config before it is validated | Setup |
 | register a service | Register |
 | register a service unless one of its type exists | Discover |
 | look up by **tag** and edit definitions | any builder phase |

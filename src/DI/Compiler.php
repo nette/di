@@ -117,6 +117,8 @@ class Compiler
 			throw new Nette\InvalidStateException("Cannot schedule a hook into phase {$phase->name} while it is running (it would be silently dropped); schedule it into a later phase.");
 		} elseif (isset($this->finishedPhases[$phase->value])) {
 			throw new Nette\InvalidStateException("Cannot schedule a hook into phase {$phase->name}, which has already finished (it would be silently dropped); schedule it into a later phase.");
+		} elseif ($phase === Phase::Setup && $targets) {
+			throw new Nette\InvalidStateException('Setup phase ordering is declared via #[Hook] attributes (which order the extensions), not via before/after on a manual hook() call.');
 		} elseif (
 			$phase === Phase::Register
 			&& array_filter($targets, fn($target) => is_a($target, Extensions\ServicesExtension::class, allow_string: true))
@@ -281,35 +283,33 @@ class Compiler
 
 
 	/**
-	 * Processes extensions: validates config, calls registerHooks() and runs the Register phase.
-	 * Parameters are expanded and the extensions: section is registered first, the services:
+	 * Processes extensions: validates config, calls registerHooks() and runs the Setup and
+	 * Register phases. Extensions are initialised in the order of their Setup hooks, each running
+	 * its Setup hooks right away; a Setup hook may add extensions, hence the loop. The services:
 	 * section is loaded last, once all definitions of extensions are visible.
 	 * @internal
 	 */
 	public function processExtensions(): void
 	{
-		$first = [];
-		while ($new = array_diff_key(
-			$this->getExtensions(Extensions\ParametersExtension::class) + $this->getExtensions(Extensions\ExtensionsExtension::class),
-			$first,
-		)) {
-			foreach ($new as $name => $extension) {
-				$this->initExtension($name);
-				$extension->loadConfiguration();
+		$initialized = [];
+		while ($new = array_diff_key($this->extensions, $initialized, $this->getExtensions(Extensions\ServicesExtension::class))) {
+			if ($initialized) {
+				$this->checkLateSetupConstraints($initialized, $new);
 			}
 
-			$first += $new;
+			foreach ($this->sortExtensionsBySetupHooks($new) as $name) {
+				$this->initExtension($name);
+				$this->runPhaseForExtension(Phase::Setup, $this->extensions[$name]);
+			}
+
+			$initialized += $new;
 		}
 
+		$this->finishedPhases[Phase::Setup->value] = true;
 		$services = $this->getExtensions(Extensions\ServicesExtension::class);
-		$extensions = array_diff_key($this->extensions, $first, $services);
-		foreach ($extensions as $name => $extension) {
-			$this->initExtension($name);
-		}
-
 		$this->runPhase(Phase::Register);
 
-		if ($extra = array_diff_key($this->extensions, $first, $extensions, $services)) {
+		if ($extra = array_diff_key($this->extensions, $initialized, $services)) {
 			throw new Nette\DeprecatedException(sprintf(
 				"Extensions '%s' were added while container was being compiled.",
 				implode("', '", array_keys($extra)),
@@ -353,6 +353,82 @@ class Compiler
 
 
 	/**
+	 * Extensions added during the Setup phase (e.g. via the extensions: section) are initialised
+	 * after all the earlier ones; a Setup constraint demanding otherwise fails loudly instead
+	 * of being silently violated.
+	 * @param  array<string, CompilerExtension>  $initialized
+	 * @param  array<string, CompilerExtension>  $late
+	 */
+	private function checkLateSetupConstraints(array $initialized, array $late): void
+	{
+		$matches = fn(CompilerExtension $extension, string $target, string $dir): bool => $target === '*'
+			? !in_array('*', $this->getSetupConstraints($extension)[$dir], true)
+			: is_a($extension, $target);
+
+		foreach ($late as $name => $extension) {
+			foreach ($this->getSetupConstraints($extension)['before'] as $target) {
+				if (array_filter($initialized, fn($other) => $matches($other, $target, 'before'))) {
+					throw new Nette\InvalidStateException(sprintf(
+						"Extension '%s' declares a Setup hook with before: %s, but it was registered too late - the targeted Setup hooks have already run. Register the extension directly instead of dynamically.",
+						$name,
+						$target === '*' ? "'*'" : $target,
+					));
+				}
+			}
+		}
+
+		foreach ($initialized as $name => $extension) {
+			foreach ($this->getSetupConstraints($extension)['after'] as $target) {
+				if ($found = array_filter($late, fn($other) => $matches($other, $target, 'after'))) {
+					throw new Nette\InvalidStateException(sprintf(
+						"Extension '%s' declares a Setup hook with after: %s, but extension '%s' was registered too late - the Setup hooks of '%s' have already run. Register extension '%s' directly instead of dynamically.",
+						$name,
+						$target === '*' ? "'*'" : $target,
+						key($found),
+						$name,
+						key($found),
+					));
+				}
+			}
+		}
+	}
+
+
+	/**
+	 * Orders extensions by the before/after constraints of their Setup hooks.
+	 * @param  array<string, CompilerExtension>  $extensions
+	 * @return string[]
+	 */
+	private function sortExtensionsBySetupHooks(array $extensions): array
+	{
+		$items = [];
+		foreach ($extensions as $name => $extension) {
+			$items[$name] = ['owner' => $extension] + $this->getSetupConstraints($extension);
+		}
+
+		return Helpers::sortByConstraints($items);
+	}
+
+
+	/**
+	 * Collects before/after constraints from all Setup hooks declared via attributes.
+	 * @return array{before: string[], after: string[]}
+	 */
+	private function getSetupConstraints(CompilerExtension $extension): array
+	{
+		$before = $after = [];
+		foreach (Helpers::getHooks($extension) as [, $hook]) {
+			if ($hook->phase === Phase::Setup) {
+				$before = [...$before, ...(array) $hook->before];
+				$after = [...$after, ...(array) $hook->after];
+			}
+		}
+
+		return ['before' => $before, 'after' => $after];
+	}
+
+
+	/**
 	 * Runs all hooks registered for given phase, in constraint order.
 	 */
 	private function runPhase(Phase $phase): void
@@ -373,6 +449,26 @@ class Compiler
 		$this->runningPhase = null;
 		$this->finishedPhases[$phase->value] = true;
 		$this->hooks[$phase->value] = [];
+	}
+
+
+	/**
+	 * Runs the phase hooks belonging to a single extension instance, leaving the rest untouched.
+	 */
+	private function runPhaseForExtension(Phase $phase, CompilerExtension $extension): void
+	{
+		$run = $keep = [];
+		foreach ($this->hooks[$phase->value] ?? [] as $hook) {
+			$hook['extension'] === $extension ? $run[] = $hook : $keep[] = $hook;
+		}
+
+		$this->hooks[$phase->value] = $keep;
+		$this->runningPhase = $phase;
+		foreach ($run as $hook) {
+			($hook['callback'])($this->builder);
+		}
+
+		$this->runningPhase = null;
 	}
 
 

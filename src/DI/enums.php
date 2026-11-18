@@ -13,6 +13,9 @@ namespace Nette\DI;
  */
 enum Phase: string
 {
+	/** Environment preparation (parameters, extensions) */
+	case Setup = 'setup';
+
 	/** Unconditional service registration */
 	case Register = 'register';
 

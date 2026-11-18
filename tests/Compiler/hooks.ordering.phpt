@@ -247,29 +247,89 @@ test('parameters are expanded before the Register phase, services are loaded aft
 });
 
 
-// circular constraints are detected
-class CycleX extends DI\CompilerExtension
+// Setup hooks order the initialisation of extensions: each extension runs them right after its registerHooks()
+class SetupA extends DI\CompilerExtension
 {
-	#[Hook(Phase::Modify, before: CycleY::class)]
-	public function doModify(ContainerBuilder $builder): void
+	public function registerHooks(): void
 	{
+		Notes::add('init ' . $this->name);
+		parent::registerHooks();
+	}
+
+
+	#[Hook(Phase::Setup)]
+	public function doSetup(ContainerBuilder $builder): void
+	{
+		Notes::add('setup ' . $this->name . ': ' . $builder->parameters['foo']);
+	}
+
+
+	#[Hook(Phase::Register)]
+	public function doRegister(ContainerBuilder $builder): void
+	{
+		Notes::add('register ' . $this->name);
 	}
 }
 
-class CycleY extends DI\CompilerExtension
+class SetupB extends SetupA
 {
-	#[Hook(Phase::Modify, before: CycleX::class)]
-	public function doModify(ContainerBuilder $builder): void
+	#[Hook(Phase::Setup, before: SetupA::class)]
+	public function doSetup(ContainerBuilder $builder): void
 	{
+		Notes::add('setup ' . $this->name . ' first');
 	}
 }
 
-testException('circular dependency is detected', function () {
+test('extensions are initialised in the order of their Setup hooks', function () {
 	$compiler = new DI\Compiler;
-	$compiler->addExtension('x', new CycleX);
-	$compiler->addExtension('y', new CycleY);
-	createContainer($compiler, '');
-}, Nette\InvalidStateException::class, 'Circular dependency detected in extension hooks: CycleX, CycleY');
+	$compiler->addExtension('a', new SetupA);
+	$compiler->addExtension('b', new SetupB);
+	createContainer($compiler, '
+	parameters:
+		foo: bar
+	');
+
+	Assert::same([
+		'init b',
+		'setup b first',
+		'init a',
+		'setup a: bar',
+		'register b',
+		'register a',
+	], Notes::fetch());
+});
+
+
+// a Setup hook may add extensions, which are initialised and run their Setup hooks afterwards
+class AddsExtensionInSetup extends DI\CompilerExtension
+{
+	#[Hook(Phase::Setup)]
+	private function addExtension(ContainerBuilder $builder): void
+	{
+		Notes::add('adding');
+		$this->compiler->addExtension('added', new SetupA);
+	}
+}
+
+test('Setup hook of an extension adds another extension', function () {
+	$compiler = new DI\Compiler;
+	$compiler->addExtension('adder', new AddsExtensionInSetup);
+	$compiler->addExtension('a', new SetupA);
+	createContainer($compiler, '
+	parameters:
+		foo: bar
+	');
+
+	Assert::same([
+		'adding',
+		'init a',
+		'setup a: bar',
+		'init added',
+		'setup added: bar',
+		'register a',
+		'register added',
+	], Notes::fetch());
+});
 
 
 // private handlers of a parent class are registered too
@@ -298,3 +358,28 @@ test('private handlers of a parent class are registered', function () {
 
 	Assert::same(['child register', 'parent register'], Notes::fetch());
 });
+
+
+// circular constraints are detected
+class CycleX extends DI\CompilerExtension
+{
+	#[Hook(Phase::Modify, before: CycleY::class)]
+	public function doModify(ContainerBuilder $builder): void
+	{
+	}
+}
+
+class CycleY extends DI\CompilerExtension
+{
+	#[Hook(Phase::Modify, before: CycleX::class)]
+	public function doModify(ContainerBuilder $builder): void
+	{
+	}
+}
+
+testException('circular dependency is detected', function () {
+	$compiler = new DI\Compiler;
+	$compiler->addExtension('x', new CycleX);
+	$compiler->addExtension('y', new CycleY);
+	createContainer($compiler, '');
+}, Nette\InvalidStateException::class, 'Circular dependency detected in extension hooks: CycleX, CycleY');

@@ -192,7 +192,14 @@ abstract class CompilerExtension
 	{
 		foreach (Helpers::getHooks($this) as [$method, $hook]) {
 			$this->checkHandlerSignature($method, $hook->phase);
-			$this->hook($hook->phase, $method->getClosure($this), $hook->before, $hook->after);
+			// Setup constraints order the extensions, Compiler reads them from the attributes
+			$setup = $hook->phase === Phase::Setup;
+			$this->hook(
+				$hook->phase,
+				$method->getClosure($this),
+				$setup ? null : $hook->before,
+				$setup ? null : $hook->after,
+			);
 		}
 	}
 

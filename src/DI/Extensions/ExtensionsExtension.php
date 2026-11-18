@@ -8,6 +8,8 @@
 namespace Nette\DI\Extensions;
 
 use Nette;
+use Nette\DI\Attributes\Hook;
+use Nette\DI\{ContainerBuilder, Phase};
 use Nette\DI\Definitions\Statement;
 use function is_int, is_string, sprintf;
 
@@ -24,6 +26,13 @@ class ExtensionsExtension extends Nette\DI\CompilerExtension
 	public function getConfigSchema(): Nette\Schema\Schema
 	{
 		return Nette\Schema\Expect::arrayOf('string|Nette\DI\Definitions\Statement');
+	}
+
+
+	#[Hook(Phase::Setup, after: ParametersExtension::class)]
+	private function registerExtensions(ContainerBuilder $builder): void
+	{
+		$this->loadConfiguration();
 	}
 
 

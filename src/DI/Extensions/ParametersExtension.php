@@ -47,6 +47,13 @@ final class ParametersExtension extends Nette\DI\CompilerExtension
 	}
 
 
+	#[Hook(Phase::Setup, before: '*')]
+	private function expandParameters(ContainerBuilder $builder): void
+	{
+		$this->loadConfiguration();
+	}
+
+
 	public function loadConfiguration(): void
 	{
 		$builder = $this->getContainerBuilder();
