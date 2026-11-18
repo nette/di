@@ -229,9 +229,12 @@ class ContainerLoader
 	{
 		$compiler = new Compiler;
 		$compiler->setClassName($class);
-		$code = $generator(...[&$compiler]);
+		$code = $generator(...[&$compiler]) ?? $compiler->compile();
 		if (!is_string($code)) {
-			$code = $compiler->compile();
+			throw new Nette\UnexpectedValueException(sprintf(
+				'The container generator must return the code as a string or nothing, %s given.',
+				get_debug_type($code),
+			));
 		}
 		return [
 			"<?php\n$code",
