@@ -1,18 +1,19 @@
 # DI internals
 
 How Nette DI compiles a container, for agents editing it. The compiler is the
-richest emergent model in the framework: an A/B/C phase system across
-`Compiler`/`ContainerBuilder`/`Resolver`/extensions, where **what is safe to do
-depends entirely on which phase you are in**. Split by seam:
+richest emergent model in the framework: four phases (Register, Discover, Modify,
+Compile) driven by extension handlers across `Compiler`/`ContainerBuilder`/`Resolver`,
+where **what is safe to do depends entirely on which phase you are in**. Split by seam:
 
-- **[compilation.md](compilation.md)** — the phase system, extension ordering, and
-  the rule for when `ContainerBuilder` introspection is safe.
+- **[compilation.md](compilation.md)** — the phases, handler ordering, and the rule
+  for when `ContainerBuilder` introspection is safe.
 - **[config-loading.md](config-loading.md)** — config loading/merging, the NEON
   adapter, `%param%` expansion, and static vs dynamic parameters.
-- **[resolution.md](resolution.md)** — type resolution, the autowiring index, the
-  `@service`→`Reference`→name translation, and argument autowiring.
+- **[resolution.md](resolution.md)** — the expression model, type resolution, the
+  autowiring index, the `@service`→`Reference`→name translation, and argument
+  autowiring.
 - **[code-generation.md](code-generation.md)** — code generation per definition
-  type, `afterCompile`, and what the generated `Container` does at runtime.
+  type, the Compile phase, and what the generated `Container` does at runtime.
 
 ## Who owns what
 
@@ -20,15 +21,20 @@ All in `src/DI`:
 
 | class | role |
 |---|---|
-| `Compiler` | phase orchestration, config collection, extension registry |
+| `Compiler` | phase orchestration, config collection, extension registry, hooks |
+| `CompilerExtension`, `Phase`, `Attributes\Hook` | handlers and their registration |
 | `ContainerBuilder` | the definition graph + the `needsResolve`/`resolving` guards |
-| `Resolver` | per-definition type & argument resolution (also reused at runtime) |
-| `Autowiring` | the type → service-name index |
-| `Definitions/*` | the recipe kinds (Service/Factory/Accessor/Locator/Imported), `Statement`, `Reference` |
-| `PhpGenerator` | emits the container class from completed definitions |
+| `Compiler\Resolver` | per-definition type & argument resolution (also reused at runtime) |
+| `Compiler\Autowiring` | the type → service-name index |
+| `Definitions/*` | the recipe kinds (Service/Factory/Accessor/Locator/Imported), generic `Statement` |
+| `Expression`, `Expressions/*` | values evaluated at build time: resolve type, complete, generate code |
+| `Compiler\PhpGenerator` | emits the container class from completed definitions |
 | `Container` | runtime base class: instances, `wiring`/`tags` metadata |
-| `ContainerLoader` + `DependencyChecker` | disk cache & expiration |
+| `ContainerLoader` + `Compiler\DependencyChecker` | disk cache & expiration |
 | `Config/*` | file loading & adapters, NEON → `Statement` |
+
+The engine classes moved into `Nette\DI\Compiler` (and `Reference` into
+`Nette\DI\Expressions`); the old names are aliases in `src/compatibility.php`.
 
 ## Two worlds
 
@@ -44,30 +50,31 @@ below runs only at (re)compilation.
 ## The compile timeline
 
 ```
-Loader.load()        configs from files; NEON → Statement/array; '@' in quotes → @@ (sections merge in phase A)
+Loader.load()        configs from files; NEON → Statement/array; '@' in quotes → @@
 Compiler::compile()
-├─ PHASE A processExtensions()   register definitions
-│   ParametersExtension FIRST → %param% expanded across the whole config
-│   ServicesExtension LAST      → services: → Definition objects
-│   [graph complete in count; TYPES and ARGUMENTS not yet resolved]
-├─ PHASE B processBeforeCompile()
-│   builder.resolve()   → resolveType of all; Autowiring.rebuild()  [types & index ready]
-│   beforeCompile()     → HERE getByType/findByType/findByTag are reliable
-│   builder.complete()  → argument autowiring; @service::CONST/::prop; type refs → names
-└─ PHASE C generateCode()        Statement → PHP; createServiceXxx() methods; afterCompile()
+├─ processExtensions()
+│   ParametersExtension, ExtensionsExtension → %param% expanded across the whole config
+│   other extensions: config merged & validated, registerHooks()
+│   REGISTER   handlers register definitions   [types not reliable]
+│   ServicesExtension → services: → Definition objects   [graph complete in count]
+├─ DISCOVER    conditional registration; type lookups resolve lazily
+├─ MODIFY      builder.resolve() before and after each handler → types & index ready
+├─ builder.complete()   → argument autowiring; @service::CONST/::prop; type refs → names
+└─ generateCode()       expressions → PHP; createServiceXxx(); COMPILE handlers on the class
 
 RUNTIME (each request): new Container($dynamicParams); initialize(); lazy getService()
 ```
 
 ## The five most common mistakes
 
-- **"I'll look services up by type in `loadConfiguration()`."** No — the graph is
-  incomplete (user `services:` runs after you) and `getByType()` triggers a premature
-  resolve of a partial graph. Move it to `beforeCompile()`. `findByTag()` is fine.
+- **"I'll look services up by type in Register (`loadConfiguration()`)."** No — the
+  graph is incomplete (user `services:` loads after the phase) and `getByType()`
+  triggers a premature resolve of a partial graph. Move it to Discover or Modify
+  (`beforeCompile()`). `findByTag()` is fine.
 - **"A `getenv()` parameter differs per environment."** Only if it is **dynamic**;
   otherwise it is baked at compile time.
 - **"`@Type` is immediately a service name."** No — it is a *type* reference, resolved
-  to a name by autowiring in the **complete** phase.
+  to a name by autowiring in **complete**.
 - **"`initialization->addBody()` runs at compile time."** No — it is PHP emitted into
   `initialize()`, which runs on **every** request. Keep it small.
 - **"I can call `getByType()` during `resolve()`."** No — it throws
