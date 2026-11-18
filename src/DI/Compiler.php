@@ -322,7 +322,7 @@ class Compiler
 		}
 
 		foreach ($this->extensions as $extension) {
-			$this->dependencies->add(array_filter([(new \ReflectionClass($extension))->getFileName()]));
+			$this->dependencies->add(array_filter([new \ReflectionClass($extension)->getFileName()]));
 		}
 
 		if ($extra = key(array_diff_key($this->configs, $this->extensions))) {

@@ -123,7 +123,7 @@ test('The value of DynamicValue is not part of the cache key, the default compil
 	$class = $load(new DynamicValue('first'));
 	Assert::same($class, $load(new DynamicValue('second')));
 	Assert::same('first', (new $class)->getParameter('dynamic'));
-	Assert::same('runtime', (new $class(['dynamic' => 'runtime']))->getParameter('dynamic'));
+	Assert::same('runtime', new $class(['dynamic' => 'runtime'])->getParameter('dynamic'));
 });
 
 
