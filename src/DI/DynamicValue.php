@@ -13,7 +13,7 @@ namespace Nette\DI;
  * runtime instead of being compiled into it. It is addressed by the dotted path of its position
  * (e.g. 'db.password'). The optional value is the default used when no runtime value is supplied.
  */
-final readonly class DynamicValue
+readonly class DynamicValue
 {
 	public function __construct(
 		public mixed $value = null,

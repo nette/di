@@ -10,7 +10,7 @@ namespace Nette\DI\Extensions;
 use Nette;
 use Nette\DI\Attributes\Hook;
 use Nette\DI\Compiler\DynamicParameter;
-use Nette\DI\{ContainerBuilder, DynamicValue, Helpers, Phase};
+use Nette\DI\{ContainerBuilder, DynamicValue, Helpers, Phase, SecretValue};
 use Nette\Utils\Arrays;
 use function array_key_exists, count, is_array;
 
@@ -28,6 +28,9 @@ final class ParametersExtension extends Nette\DI\CompilerExtension
 
 	/** @var array<string, mixed> */
 	protected $config = [];
+
+	/** @var list<string> */
+	private array $secretParams = [];
 
 
 	public function __construct(
@@ -48,7 +51,19 @@ final class ParametersExtension extends Nette\DI\CompilerExtension
 	{
 		$builder = $this->getContainerBuilder();
 		$params = $this->config;
-		$this->dynamicParams = [...$this->dynamicParams, ...self::findDynamicValues($params)];
+		$paths = self::findDynamicValues($params);
+		$this->dynamicParams = [...$this->dynamicParams, ...$paths];
+		foreach ($paths as $path) {
+			$marker = Arrays::get($params, $path);
+			if ($marker instanceof SecretValue) {
+				$name = implode('.', $path);
+				if ($marker->value !== null) {
+					throw new Nette\InvalidStateException("Secret parameter '$name' cannot have a value in the configuration, it is supplied when the container is created.");
+				}
+				$this->secretParams[] = $name;
+			}
+		}
+
 		foreach ($this->dynamicParamPaths() as $name => $path) {
 			$ref = &Arrays::getRef($params, $path);
 			$ref = new DynamicParameter('$this->getParameter(' . var_export($name, return: true) . ')');
@@ -112,6 +127,11 @@ final class ParametersExtension extends Nette\DI\CompilerExtension
 
 		if ($dynamicParams) {
 			$this->generateDynamicParameters($manipulator, $dynamicParams, $paths);
+		}
+
+		if ($this->secretParams) {
+			$manipulator->inheritMethod('getSecretParameterNames')
+				->addBody('return ?;', [$this->secretParams]);
 		}
 
 		$this->addDynamicValidators();

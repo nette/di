@@ -125,7 +125,11 @@ dynamic; its runtime name is the dot-joined path, read by `getParameter('db.pass
 but **not listed under that name by `getParameters()`**, which shows it inside its
 parent. A key containing a dot on such a path, or one dynamic parameter nested inside
 another, throws. A `DynamicValue` serializes as an empty object, so its default is not
-part of a cache key built from the config.
+part of a cache key built from the config. Its subclass `SecretValue` marks a secret: it
+must carry no value (one would be compiled in, so it throws), the value always comes at
+runtime, and the generated `Container::getSecretParameterNames()` lists the runtime names
+of all secrets, which is what tools showing parameters (the DI panel) hide by. Since
+`getParameters()` holds them from the start, a tool must mask by that list, never by keys.
 
 `ParametersExtension`'s Compile handler splits them: **static** parameters are baked
 into `getStaticParameters()`; a parameter holding a `DynamicParameter` or any other
