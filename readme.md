@@ -1,6 +1,9 @@
 Nette Dependency Injection (DI)
 ===============================
 
+> [!WARNING]
+> Version 3.1 has not been supported since 12/2024. Please upgrade to the [latest version](https://github.com/nette/di).
+
 [![Downloads this Month](https://img.shields.io/packagist/dm/nette/di.svg)](https://packagist.org/packages/nette/di)
 [![Tests](https://github.com/nette/di/workflows/Tests/badge.svg?branch=master)](https://github.com/nette/di/actions)
 [![Coverage Status](https://coveralls.io/repos/github/nette/di/badge.svg?branch=master)](https://coveralls.io/github/nette/di?branch=master)
