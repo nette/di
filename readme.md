@@ -1,6 +1,9 @@
 Nette Dependency Injection (DI)
 ===============================
 
+> [!WARNING]
+> Version 2.4 has reached its end of support. Please upgrade to the [latest version](https://github.com/nette/di).
+
 Purpose of the Dependecy Injection (DI) is to free classes from the responsibility for obtaining objects that they need for its operation (these objects are called **services**). To pass them these services on their instantiation instead.
 
 It requires PHP version 5.6 and supports PHP up to 8.0.
