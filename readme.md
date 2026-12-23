@@ -1,6 +1,9 @@
 Nette Dependency Injection
 ==========================
 
+> [!WARNING]
+> Version 2.3 has reached its end of support. Please upgrade to the [latest version](https://github.com/nette/di).
+
 [![Downloads this Month](https://img.shields.io/packagist/dm/nette/di.svg)](https://packagist.org/packages/nette/di)
 [![Build Status](https://travis-ci.org/nette/di.svg?branch=v2.3)](https://travis-ci.org/nette/di)
 
